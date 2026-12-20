@@ -25,6 +25,7 @@ export default function DashboardPage() {
   const [samples, setSamples] = useState<SampleInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  const [uploadStage, setUploadStage] = useState<{ stage: string; pct: number } | null>(null);
   const [error, setError] = useState("");
   const [dragActive, setDragActive] = useState(false);
 
@@ -55,13 +56,24 @@ export default function DashboardPage() {
   async function handleFile(file: File) {
     setError("");
     setBusy("upload");
+    setUploadStage({ stage: "queued", pct: 5 });
     try {
-      const created = await api.uploadAgreement(file);
-      router.push(`/agreements/${created.id}`);
+      const job = await api.uploadAgreementAsync(file);
+      let current = job;
+      while (current.status === "queued" || current.status === "processing") {
+        setUploadStage({ stage: current.stage, pct: current.progress_pct });
+        await new Promise((r) => setTimeout(r, 250));
+        current = await api.getJob(job.job_id);
+      }
+      if (current.status === "failed" || !current.agreement_id) {
+        throw new Error(current.error || "Async analysis failed.");
+      }
+      router.push(`/agreements/${current.agreement_id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to analyze file.");
     } finally {
       setBusy(null);
+      setUploadStage(null);
     }
   }
 
@@ -194,12 +206,18 @@ export default function DashboardPage() {
               disabled={busy !== null}
             />
             {busy === "upload" ? (
-              <>
-                <Loader2 className="h-9 w-9 animate-spin text-teal-700" />
+              <div className="w-full max-w-xs">
+                <Loader2 className="mx-auto h-9 w-9 animate-spin text-teal-700" />
                 <p className="mt-3 text-sm font-semibold text-slate-900">
-                  Parsing PDF, verifying citations & running IRR math...
+                  {uploadStage ? `Stage: ${uploadStage.stage.replaceAll("_", " ")} (${uploadStage.pct}%)` : "Analyzing..."}
                 </p>
-              </>
+                <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                  <div
+                    className="h-full bg-teal-700 transition-all duration-200"
+                    style={{ width: `${uploadStage?.pct || 15}%` }}
+                  />
+                </div>
+              </div>
             ) : (
               <>
                 <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-50 text-teal-700">

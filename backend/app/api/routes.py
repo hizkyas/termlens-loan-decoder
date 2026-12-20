@@ -11,7 +11,8 @@ from app.core.config import get_settings
 from app.core.rate_limit import client_key, rate_limiter
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.models import Agreement, AuditLog, ChatMessage, RiskFlag, Scenario, User
-from app.db.session import get_db
+from app.db.session import SessionLocal, get_db
+from app.services.job_queue import enqueue_job, get_job, iter_job_sse_events
 from app.schemas.api import (
     AgreementDetailOut,
     AgreementSummaryOut,
@@ -34,7 +35,12 @@ from app.schemas.api import (
     TermOverrideRequest,
     UserOut,
 )
-from app.services.finance_engine import build_amortization_schedule, simulate_payoff
+from app.services.finance_engine import (
+    build_amortization_schedule,
+    evaluate_tila_compliance,
+    monte_carlo_arm_simulation,
+    simulate_payoff,
+)
 from app.services.pipeline import ingest_and_analyze_agreement, recompute_agreement_from_terms
 from app.services.rag_qa import answer_agreement_question
 from app.services.sample_agreements import SAMPLES, build_sample_pdf
@@ -209,6 +215,76 @@ async def upload_agreement(
     return _load_detail(agreement.id, user, db)
 
 
+@router.post("/agreements/upload-async", status_code=status.HTTP_202_ACCEPTED, tags=["agreements"])
+async def upload_agreement_async(
+    request: Request,
+    file: UploadFile = File(...),
+    title: str | None = Form(default=None),
+    user: User = Depends(get_current_user),
+):
+    settings = get_settings()
+    rate_limiter.check(client_key(request, "upload"), settings.rate_limit_upload_per_min)
+
+    filename = file.filename or "agreement.pdf"
+    if not filename.lower().endswith((".pdf", ".txt", ".md")):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only PDF, TXT, or Markdown loan agreements are supported.",
+        )
+
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
+    if len(content) > settings.max_upload_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"File exceeds {settings.max_upload_bytes // (1024 * 1024)} MB limit.",
+        )
+
+    user_id = user.id
+
+    def _task(progress_cb):
+        db_worker = SessionLocal()
+        try:
+            progress_cb("extracting_terms", 45)
+            owner = db_worker.get(User, user_id)
+            if owner is None:
+                raise ValueError("User not found.")
+            ag = ingest_and_analyze_agreement(
+                db=db_worker,
+                user=owner,
+                content=content,
+                filename=filename,
+                title_override=title,
+            )
+            progress_cb("ml_scoring", 85)
+            return ag.id
+        finally:
+            db_worker.close()
+
+    return enqueue_job(user_id=user.id, filename=filename, fn=_task)
+
+
+@router.get("/jobs/{job_id}", tags=["jobs"])
+def get_job_status(job_id: str, user: User = Depends(get_current_user)):
+    job = get_job(job_id, user_id=user.id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
+    return job
+
+
+@router.get("/jobs/{job_id}/events", tags=["jobs"])
+def stream_job_events(job_id: str, user: User = Depends(get_current_user)):
+    job = get_job(job_id, user_id=user.id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
+    return StreamingResponse(
+        iter_job_sse_events(job_id, user_id=user.id),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @router.get("/agreements/{agreement_id}", response_model=AgreementDetailOut, tags=["agreements"])
 def get_agreement(
     agreement_id: str,
@@ -342,6 +418,48 @@ def run_simulation(
         saved_scenario = ScenarioOut.model_validate(sc)
 
     return SimulationResponse(**result, saved_scenario=saved_scenario)
+
+
+@router.post("/agreements/{agreement_id}/monte-carlo", tags=["simulator"])
+def run_monte_carlo(
+    agreement_id: str,
+    n_paths: int = 500,
+    rate_volatility_pct: float = 1.15,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    agreement = get_owned_agreement(agreement_id, user, db)
+    t = agreement.terms
+    if t is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Agreement terms missing.")
+    return monte_carlo_arm_simulation(
+        principal=t.principal_amount,
+        initial_rate_pct=t.intro_rate_pct or t.nominal_apr_pct,
+        term_months=t.term_months,
+        intro_period_months=t.intro_period_months or (60 if t.rate_type != "fixed" else t.term_months),
+        rate_cap_pct=t.max_rate_cap_pct,
+        n_paths=max(100, min(n_paths, 2000)),
+        rate_volatility_pct=max(0.1, min(rate_volatility_pct, 4.0)),
+    )
+
+
+@router.get("/agreements/{agreement_id}/compliance", tags=["simulator"])
+def get_tila_compliance(
+    agreement_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    agreement = get_owned_agreement(agreement_id, user, db)
+    t = agreement.terms
+    if t is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Agreement terms missing.")
+    return evaluate_tila_compliance(
+        stated_apr_pct=t.stated_apr_pct,
+        effective_apr_pct=t.effective_apr_pct,
+        monthly_payment_stated=t.monthly_payment_stated,
+        monthly_payment_computed=t.monthly_payment_computed,
+        balloon_payment_amount=t.balloon_payment_amount,
+    )
 
 
 # --- Grounded Q&A ---

@@ -8,9 +8,11 @@ import type {
   DriftReport,
   MLInsights,
   ModelCard,
+  MonteCarloResult,
   RiskFlag,
   SampleInfo,
   SimulationResponse,
+  TilaComplianceResult,
   User,
 } from "./types";
 
@@ -100,6 +102,32 @@ export const api = {
       body: form,
     });
   },
+  uploadAgreementAsync(file: File, title?: string) {
+    const form = new FormData();
+    form.append("file", file);
+    if (title?.trim()) form.append("title", title.trim());
+    return request<{
+      job_id: string;
+      status: string;
+      stage: string;
+      progress_pct: number;
+      agreement_id: string | null;
+      error: string | null;
+    }>("/api/v1/agreements/upload-async", {
+      method: "POST",
+      body: form,
+    });
+  },
+  getJob(jobId: string) {
+    return request<{
+      job_id: string;
+      status: string;
+      stage: string;
+      progress_pct: number;
+      agreement_id: string | null;
+      error: string | null;
+    }>(`/api/v1/jobs/${jobId}`);
+  },
   getAgreement(id: string) {
     return request<AgreementDetail>(`/api/v1/agreements/${id}`);
   },
@@ -150,6 +178,14 @@ export const api = {
   },
   retrainModels() {
     return request<ModelCard>("/api/v1/ml/retrain", { method: "POST" });
+  },
+  runMonteCarlo(id: string, n_paths = 500) {
+    return request<MonteCarloResult>(`/api/v1/agreements/${id}/monte-carlo?n_paths=${n_paths}`, {
+      method: "POST",
+    });
+  },
+  getCompliance(id: string) {
+    return request<TilaComplianceResult>(`/api/v1/agreements/${id}/compliance`);
   },
   async download(path: string, filename: string) {
     const token = getToken();

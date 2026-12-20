@@ -51,6 +51,23 @@ def _normalize_for_match(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
 
 
+def _ocr_pdf_bytes(content: bytes) -> list[ParsedPage]:
+    """Optional OCR fallback for scanned image-only PDFs using pytesseract + pdf2image."""
+    try:
+        from pdf2image import convert_from_bytes  # type: ignore
+        import pytesseract  # type: ignore
+    except ImportError:
+        return []
+
+    pages: list[ParsedPage] = []
+    images = convert_from_bytes(content, dpi=200)
+    for idx, img in enumerate(images, start=1):
+        text = _normalize_ws(pytesseract.image_to_string(img) or "")
+        if text:
+            pages.append(ParsedPage(page_number=idx, text=text))
+    return pages
+
+
 def extract_pages_from_bytes(content: bytes, filename: str) -> list[ParsedPage]:
     lower = filename.lower()
     if lower.endswith(".pdf") or content[:4] == b"%PDF":
@@ -62,8 +79,10 @@ def extract_pages_from_bytes(content: bytes, filename: str) -> list[ParsedPage]:
             if cleaned:
                 pages.append(ParsedPage(page_number=idx, text=cleaned))
         if not pages:
+            pages = _ocr_pdf_bytes(content)
+        if not pages:
             raise ValueError(
-                "Could not extract readable text from this PDF. Scanned image-only PDFs require OCR."
+                "Could not extract readable text from this PDF. Install pytesseract + pdf2image for scanned OCR."
             )
         return pages
 

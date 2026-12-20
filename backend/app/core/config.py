@@ -21,6 +21,13 @@ class Settings(BaseSettings):
 
     # Database (defaults to SQLite locally; Postgres in Docker/production)
     database_url: str = "sqlite:///./termlens.db"
+    redis_url: str = ""
+
+    # Object Storage (local disk by default; S3/MinIO when endpoint is set)
+    s3_endpoint_url: str = ""
+    s3_bucket: str = "termlens-agreements"
+    s3_access_key: str = ""
+    s3_secret_key: str = ""
 
     # File uploads
     upload_dir: str = "./uploads"
