@@ -126,4 +126,6 @@ TermLens provides educational financial analysis and document inspection—not l
 - **PgBouncer + `pgvector` Ready (`backend/alembic/versions/0001_pgvector_enterprise.py`):** Transaction pooling (`docker-compose.yml`) and 64-d L2-normalized chunk embeddings (`backend/app/ml/vector_store.py`).
 - **Live Market Benchmarks (`backend/app/ml/market_feed.py`):** FRED API feed (30Y Mortgage, Auto, Personal, SOFR) with offline fallback and `/api/v1/ml/sync-market-rates`.
 - **Kubernetes Helm + HPA + KEDA (`k8s/termlens/`):** CPU-based backend HPA and Redis-queue-depth KEDA autoscaler (`1 → 10` workers).
-- **Cloud Blueprints & Load Tests:** One-click [Render Blueprint](render.yaml), [Vercel config](frontend/vercel.json), Prometheus + Grafana (`docker-compose.observability.yml`), and `k6` load test (`loadtests/k6_smoke.js`).
+- **Cloud Blueprints & Load Tests:** One-click [Render Blueprint](render.yaml), [Vercel config](frontend/vercel.json), Prometheus + Grafana ([grafana-dashboard.json](observability/grafana-dashboard.json)), and `k6` load test ([k6_smoke.js](loadtests/k6_smoke.js)).
+- **Security & Architecture Docs:** GitHub CodeQL SAST ([codeql.yml](.github/workflows/codeql.yml)), Dependabot ([dependabot.yml](.github/dependabot.yml)), and Architecture Decision Records ([`docs/adr/`](docs/adr/)).
+- **1-Click Sandbox Demo & Negotiation:** `POST /api/v1/auth/demo` provisions a pre-seeded demo workspace, and `POST /api/v1/agreements/{id}/counter-offer` generates a data-backed lender negotiation letter.

@@ -172,20 +172,6 @@ function AuthFormInner() {
 }
 
 export default function AuthPage() {
-  async function handleDemo() {
-    setError("");
-    setLoading(true);
-    try {
-      const res = await api.demoLogin();
-      setToken(res.access_token);
-      router.push("/dashboard");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Demo login failed.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
   return (
     <Suspense fallback={<div className="min-h-screen bg-slate-50" />}>
       <AuthFormInner />
