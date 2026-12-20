@@ -119,3 +119,11 @@ npm run build
 ## Disclaimer
 
 TermLens provides educational financial analysis and document inspection—not legal or certified financial advice. Always verify contract terms with a qualified professional before signing.
+
+## Scale & Production Architecture
+
+- **Dedicated Worker + Dead-Letter Queue (`backend/app/worker.py`):** Redis-backed background worker with exponential-backoff retries and `/api/v1/jobs/dlq` inspection.
+- **PgBouncer + `pgvector` Ready (`backend/alembic/versions/0001_pgvector_enterprise.py`):** Transaction pooling (`docker-compose.yml`) and 64-d L2-normalized chunk embeddings (`backend/app/ml/vector_store.py`).
+- **Live Market Benchmarks (`backend/app/ml/market_feed.py`):** FRED API feed (30Y Mortgage, Auto, Personal, SOFR) with offline fallback and `/api/v1/ml/sync-market-rates`.
+- **Kubernetes Helm + HPA + KEDA (`k8s/termlens/`):** CPU-based backend HPA and Redis-queue-depth KEDA autoscaler (`1 → 10` workers).
+- **Cloud Blueprints & Load Tests:** One-click [Render Blueprint](render.yaml), [Vercel config](frontend/vercel.json), Prometheus + Grafana (`docker-compose.observability.yml`), and `k6` load test (`loadtests/k6_smoke.js`).
