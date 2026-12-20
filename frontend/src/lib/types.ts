@@ -221,3 +221,135 @@ export interface SampleInfo {
   loan_type: string;
   filename: string;
 }
+
+export interface MLInsights {
+  model_version: string;
+  trained_at: string;
+  fair_apr_regression: {
+    predicted_apr_pct: number;
+    uncertainty_mae: number;
+    actual_effective_apr_pct: number;
+    spread_vs_market_pct: number;
+    verdict: string;
+    model_r2: number;
+    model_name: string;
+  };
+  anomaly_detection: {
+    is_anomaly: boolean;
+    isolation_score: number;
+    outlier_percentile: number;
+    peer_group: string;
+    peer_sample_size: number;
+    feature_percentiles: Record<string, number>;
+  };
+  market_clustering: {
+    cluster_id: number;
+    cluster_name: string;
+    agreement_point: { x: number; y: number };
+    peer_points: {
+      x: number;
+      y: number;
+      cluster_id: number;
+      cluster_name: string;
+      loan_type: string;
+      effective_apr: number;
+      origination_pct: number;
+    }[];
+    silhouette_score: number;
+    clusters: {
+      cluster_id: number;
+      name: string;
+      count: number;
+      avg_effective_apr: number;
+      avg_origination_pct: number;
+      avg_term_months: number;
+    }[];
+  };
+  clause_classification: {
+    model_name: string;
+    cv_f1_macro: number;
+    risky_clauses_found: number;
+    predictions: {
+      page_number: number;
+      heading: string;
+      sentence: string;
+      predicted_label: string;
+      confidence: number;
+      top_terms: string[];
+    }[];
+  };
+}
+
+export interface ModelCard {
+  model_version: string;
+  trained_at: string;
+  artifact_sha256: string;
+  disclaimer: string;
+  clause_classifier: {
+    task: string;
+    dataset_size: number;
+    num_classes: number;
+    classes: string[];
+    selected_model: string;
+    cv_strategy: string;
+    model_comparison: {
+      model: string;
+      cv_accuracy: number;
+      cv_precision_macro: number;
+      cv_recall_macro: number;
+      cv_f1_macro: number;
+      cv_roc_auc_macro: number;
+    }[];
+    best_metrics: { accuracy: number; f1_macro: number; roc_auc_macro: number };
+    confusion_matrix: number[][];
+    top_terms_per_class: Record<string, string[]>;
+  };
+  apr_regressor: {
+    task: string;
+    data_source: string;
+    selected_model: string;
+    cv_strategy: string;
+    model_comparison: { model: string; cv_mae: number; cv_rmse: number; cv_r2: number }[];
+    best_metrics: { mae: number; rmse: number; r2: number };
+    feature_importance: { feature: string; importance: number }[];
+  };
+  anomaly_detector: {
+    task: string;
+    contamination: number;
+    roc_auc_vs_injected_outliers: number;
+    pr_auc_vs_injected_outliers: number;
+    f1_vs_injected_outliers: number;
+    baseline_samples: number;
+  };
+  market_clustering: {
+    task: string;
+    selected_k: number;
+    silhouette_score: number;
+    davies_bouldin_index: number;
+    pca_explained_variance_ratio: number[];
+    k_sweep: { k: number; silhouette: number; davies_bouldin: number }[];
+    clusters: {
+      cluster_id: number;
+      name: string;
+      count: number;
+      avg_effective_apr: number;
+      avg_origination_pct: number;
+      avg_term_months: number;
+    }[];
+  };
+}
+
+export interface DriftReport {
+  status: "insufficient_data" | "stable" | "watch" | "drift_detected";
+  submitted_count: number;
+  min_required?: number;
+  max_psi?: number;
+  message?: string;
+  features: {
+    feature: string;
+    psi: number;
+    severity: "stable" | "moderate" | "high";
+    observed_mean: number;
+    baseline_median: number;
+  }[];
+}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LogOut, Scale, ShieldCheck } from "lucide-react";
+import { BrainCircuit, LogOut, Scale, ShieldCheck } from "lucide-react";
 import { clearToken } from "@/lib/api";
 import type { User } from "@/lib/types";
 
@@ -40,6 +40,10 @@ export function Navbar({ user }: { user?: User | null }) {
               <Link href="/compare" className={`flex items-center gap-1.5 ${linkCls("/compare")}`}>
                 <Scale className="h-3.5 w-3.5" />
                 Compare
+              </Link>
+              <Link href="/ml-lab" className={`flex items-center gap-1.5 ${linkCls("/ml-lab")}`}>
+                <BrainCircuit className="h-3.5 w-3.5" />
+                ML Lab
               </Link>
             </nav>
           )}

@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
   ArrowLeft,
+  BrainCircuit,
   CheckCircle2,
   Download,
   Edit3,
@@ -16,13 +17,14 @@ import {
   TrendingDown,
 } from "lucide-react";
 import { AgreementQA } from "@/components/AgreementQA";
+import { MLInsightsPanel } from "@/components/MLInsightsPanel";
 import { Navbar } from "@/components/Navbar";
 import { PayoffSimulator } from "@/components/PayoffSimulator";
 import { api, clearToken, getToken } from "@/lib/api";
 import { fmtDate, fmtLoanType, fmtMoney, fmtPct, gradeColor, severityColor } from "@/lib/format";
 import type { AgreementDetail, RiskFlag, User } from "@/lib/types";
 
-type TabKey = "overview" | "simulator" | "qa" | "document" | "audit";
+type TabKey = "overview" | "ml" | "simulator" | "qa" | "document" | "audit";
 
 export default function AgreementDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -135,6 +137,7 @@ export default function AgreementDetailPage() {
   const t = agreement.terms;
   const tabs: { key: TabKey; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { key: "overview", label: `Risks & Terms (${agreement.risk_flags.length})`, icon: ShieldAlert },
+    { key: "ml", label: "ML Insights", icon: BrainCircuit },
     { key: "simulator", label: "Payoff Simulator", icon: TrendingDown },
     { key: "qa", label: "Cited Q&A", icon: MessageSquareText },
     { key: "document", label: `Source PDF (${agreement.page_count} pg)`, icon: FileText },
@@ -394,6 +397,10 @@ export default function AgreementDetailPage() {
                 </div>
               )}
             </div>
+          )}
+
+          {tab === "ml" && (
+            <MLInsightsPanel agreementId={agreement.id} onJumpToPage={jumpToPage} />
           )}
 
           {tab === "simulator" && (

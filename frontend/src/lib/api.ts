@@ -5,6 +5,9 @@ import type {
   Citation,
   ChatMessage,
   CompareResponse,
+  DriftReport,
+  MLInsights,
+  ModelCard,
   RiskFlag,
   SampleInfo,
   SimulationResponse,
@@ -135,6 +138,18 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ agreement_ids }),
     });
+  },
+  getModelCard() {
+    return request<ModelCard>("/api/v1/ml/model-card");
+  },
+  getMLInsights(id: string) {
+    return request<MLInsights>(`/api/v1/ml/insights/${id}`);
+  },
+  getDriftReport() {
+    return request<DriftReport>("/api/v1/ml/drift");
+  },
+  retrainModels() {
+    return request<ModelCard>("/api/v1/ml/retrain", { method: "POST" });
   },
   async download(path: string, filename: string) {
     const token = getToken();
