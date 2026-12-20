@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, Loader2, Save, TrendingDown } from "lucide-react";
+import { Activity, Download, Loader2, Save, ShieldCheck, TrendingDown } from "lucide-react";
 import {
   Area,
   AreaChart,
   CartesianGrid,
   Legend,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -14,7 +16,7 @@ import {
 } from "recharts";
 import { api } from "@/lib/api";
 import { fmtMoney, fmtPct } from "@/lib/format";
-import type { AgreementDetail, SimulationResponse } from "@/lib/types";
+import type { AgreementDetail, MonteCarloResult, SimulationResponse, TilaComplianceResult } from "@/lib/types";
 
 export function PayoffSimulator({
   agreement,
@@ -34,6 +36,8 @@ export function PayoffSimulator({
   const [refiCost, setRefiCost] = useState(1200);
   const [saveName, setSaveName] = useState("");
   const [sim, setSim] = useState<SimulationResponse | null>(null);
+  const [mc, setMc] = useState<MonteCarloResult | null>(null);
+  const [tila, setTila] = useState<TilaComplianceResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedNote, setSavedNote] = useState("");
@@ -58,6 +62,15 @@ export function PayoffSimulator({
     const timer = setTimeout(runSim, 220);
     return () => clearTimeout(timer);
   }, [runSim]);
+
+  useEffect(() => {
+    Promise.all([api.runMonteCarlo(agreement.id, 500), api.getCompliance(agreement.id)])
+      .then(([mcRes, tilaRes]) => {
+        setMc(mcRes);
+        setTila(tilaRes);
+      })
+      .catch(() => {});
+  }, [agreement.id]);
 
   async function handleSaveScenario() {
     if (!saveName.trim()) return;
@@ -317,6 +330,86 @@ export function PayoffSimulator({
           )}
         </div>
       </div>
+
+      {mc && (
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-2">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Activity className="h-4 w-4 text-teal-700" />
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Monte Carlo Rate-Path Stress Test ({mc.paths} Vasicek paths)
+                </h3>
+              </div>
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-slate-700">
+                P90 Shock: +{mc.p90_payment_shock_pct}% (Cap {fmtPct(mc.rate_cap_pct)})
+              </span>
+            </div>
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={mc.trajectory}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="year" tickFormatter={(v) => `Yr ${v}`} tick={{ fontSize: 11, fill: "#64748b" }} />
+                  <YAxis tickFormatter={(v) => `$${v}`} tick={{ fontSize: 11, fill: "#64748b" }} />
+                  <Tooltip formatter={(val: number) => fmtMoney(val)} />
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Line type="monotone" dataKey="p10_payment" name="P10 Optimistic" stroke="#10b981" strokeWidth={2} dot={false} />
+                  <Line type="monotone" dataKey="p50_payment" name="P50 Median" stroke="#0f766e" strokeWidth={2.5} dot={false} />
+                  <Line type="monotone" dataKey="p90_payment" name="P90 Stress" stroke="#f59e0b" strokeWidth={2} dot={false} />
+                  <Line type="monotone" dataKey="p99_payment" name="P99 Tail Risk" stroke="#e11d48" strokeWidth={2} dot={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {tila && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+              <div className="mb-3 flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                  <ShieldCheck className="h-4 w-4 text-teal-700" />
+                  TILA / Reg-Z Check
+                </span>
+                <span
+                  className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                    tila.overall_status === "compliant"
+                      ? "bg-emerald-50 text-emerald-700"
+                      : tila.overall_status === "non_compliant"
+                      ? "bg-rose-50 text-rose-700"
+                      : "bg-amber-50 text-amber-800"
+                  }`}
+                >
+                  {tila.overall_status.replace("_", " ")}
+                </span>
+              </div>
+              <p className="mb-3 text-[11px] text-slate-500">
+                Tolerance: ±{tila.apr_tolerance_pct.toFixed(3)}% ({tila.is_irregular_transaction ? "irregular/balloon" : "regular"})
+              </p>
+              <div className="space-y-2.5">
+                {tila.checks.map((ck) => (
+                  <div key={ck.rule} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-800">{ck.rule}</span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                          ck.status === "pass"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : ck.status === "fail"
+                            ? "bg-rose-100 text-rose-800"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {ck.status}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-600">{ck.actual}</p>
+                    <p className="text-[10px] text-slate-400">Expected: {ck.expected}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {agreement.scenarios.length > 0 && (
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">

@@ -312,3 +312,158 @@ def compute_risk_score(flags: Sequence[dict]) -> tuple[int, str]:
     else:
         grade = "F"
     return score, grade
+
+
+def monte_carlo_arm_simulation(
+    principal: float,
+    initial_rate_pct: float,
+    term_months: int,
+    intro_period_months: int = 60,
+    rate_cap_pct: float | None = None,
+    periodic_cap_pct: float = 2.0,
+    n_paths: int = 500,
+    rate_volatility_pct: float = 1.15,
+    seed: int = 42,
+) -> dict:
+    """Vectorized Monte Carlo Vasicek/mean-reverting rate-path stress test for ARM/variable loans."""
+    import numpy as np
+
+    if principal <= 0 or term_months <= 0:
+        return {"paths": 0, "trajectory": []}
+
+    rng = np.random.default_rng(seed)
+    horizon_years = max(1, (term_months + 11) // 12)
+    intro_years = max(0, intro_period_months // 12)
+    cap = float(rate_cap_pct) if rate_cap_pct is not None else initial_rate_pct + 5.0
+    floor_rate = max(1.5, initial_rate_pct - 2.0)
+
+    # Mean-reverting annual rate shock paths (Vasicek-style)
+    rates = np.full((n_paths, horizon_years), float(initial_rate_pct), dtype=float)
+    long_run_mean = max(initial_rate_pct + 0.85, 6.25)
+    kappa = 0.28
+
+    for yr in range(1, horizon_years):
+        if yr < intro_years:
+            rates[:, yr] = initial_rate_pct
+        else:
+            prev = rates[:, yr - 1]
+            shock = rng.normal(0.0, rate_volatility_pct, size=n_paths)
+            proposed = prev + kappa * (long_run_mean - prev) + shock
+            # Respect periodic cap and lifetime cap/floor
+            delta = np.clip(proposed - prev, -periodic_cap_pct, periodic_cap_pct)
+            rates[:, yr] = np.clip(prev + delta, floor_rate, cap)
+
+    # Compute annual monthly payment under each simulated rate path on remaining balance
+    payments = np.zeros((n_paths, horizon_years), dtype=float)
+    balances = np.full(n_paths, float(principal), dtype=float)
+
+    for yr in range(horizon_years):
+        rem_months = max(1, term_months - yr * 12)
+        r_m = (rates[:, yr] / 100.0) / 12.0
+        growth = np.power(1.0 + r_m, rem_months)
+        pmt = np.where(
+            r_m > 0,
+            balances * (r_m * growth) / np.maximum(growth - 1.0, 1e-9),
+            balances / rem_months,
+        )
+        payments[:, yr] = pmt
+        # Advance balance by up to 12 months
+        steps = min(12, rem_months)
+        for _ in range(steps):
+            balances = np.maximum(balances * (1.0 + r_m) - pmt, 0.0)
+
+    trajectory = []
+    # Sample up to 15 evenly spaced years (plus final year) for crisp UI charts
+    step_yr = max(1, horizon_years // 15)
+    yr_indices = list(range(0, horizon_years, step_yr))
+    if (horizon_years - 1) not in yr_indices:
+        yr_indices.append(horizon_years - 1)
+
+    for yr in yr_indices:
+        col = payments[:, yr]
+        r_col = rates[:, yr]
+        trajectory.append(
+            {
+                "year": yr + 1,
+                "p10_payment": _money(float(np.percentile(col, 10))),
+                "p50_payment": _money(float(np.percentile(col, 50))),
+                "p90_payment": _money(float(np.percentile(col, 90))),
+                "p99_payment": _money(float(np.percentile(col, 99))),
+                "p50_rate_pct": round(float(np.percentile(r_col, 50)), 2),
+                "p90_rate_pct": round(float(np.percentile(r_col, 90)), 2),
+            }
+        )
+
+    initial_pmt = monthly_payment(principal, initial_rate_pct, term_months)
+    worst_p90 = max(row["p90_payment"] for row in trajectory)
+    worst_p99 = max(row["p99_payment"] for row in trajectory)
+    return {
+        "paths": n_paths,
+        "initial_payment": initial_pmt,
+        "p50_peak_payment": max(row["p50_payment"] for row in trajectory),
+        "p90_peak_payment": worst_p90,
+        "p99_peak_payment": worst_p99,
+        "p90_payment_shock_pct": round(((worst_p90 - initial_pmt) / max(initial_pmt, 1.0)) * 100.0, 1),
+        "rate_cap_pct": round(cap, 2),
+        "trajectory": trajectory,
+    }
+
+
+def evaluate_tila_compliance(
+    stated_apr_pct: float | None,
+    effective_apr_pct: float,
+    monthly_payment_stated: float | None,
+    monthly_payment_computed: float,
+    balloon_payment_amount: float = 0.0,
+) -> dict:
+    """Deterministic Truth in Lending Act (Reg-Z 12 CFR 1026.22) tolerance checks."""
+    is_irregular = balloon_payment_amount > 0
+    apr_tolerance = 0.25 if is_irregular else 0.125
+    checks = []
+
+    if stated_apr_pct is not None:
+        diff = abs(effective_apr_pct - stated_apr_pct)
+        passed = diff <= apr_tolerance
+        checks.append(
+            {
+                "rule": "Reg-Z §1026.22 APR Disclosure Tolerance",
+                "status": "pass" if passed else "fail",
+                "expected": f"Within ±{apr_tolerance:.3f}% of computed IRR ({effective_apr_pct:.2f}%)",
+                "actual": f"Stated {stated_apr_pct:.2f}% (Δ {diff:.2f}%)",
+            }
+        )
+    else:
+        checks.append(
+            {
+                "rule": "Reg-Z §1026.18 APR Disclosure Presence",
+                "status": "warn",
+                "expected": "Explicit APR box disclosure",
+                "actual": "No explicit APR figure detected",
+            }
+        )
+
+    if monthly_payment_stated is not None:
+        pmt_diff = abs(monthly_payment_computed - monthly_payment_stated)
+        pmt_ok = pmt_diff <= max(10.0, monthly_payment_computed * 0.015)
+        checks.append(
+            {
+                "rule": "Payment Schedule Consistency",
+                "status": "pass" if pmt_ok else "warn",
+                "expected": f"${monthly_payment_computed:,.2f}/mo computed",
+                "actual": f"${monthly_payment_stated:,.2f}/mo disclosed (Δ ${pmt_diff:,.2f})",
+            }
+        )
+
+    overall = (
+        "non_compliant"
+        if any(c["status"] == "fail" for c in checks)
+        else "review"
+        if any(c["status"] == "warn" for c in checks)
+        else "compliant"
+    )
+    return {
+        "overall_status": overall,
+        "apr_tolerance_pct": apr_tolerance,
+        "is_irregular_transaction": is_irregular,
+        "checks": checks,
+    }
