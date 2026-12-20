@@ -45,6 +45,13 @@ export default function AgreementDetailPage() {
   const [ovOtherFee, setOvOtherFee] = useState("");
   const [ovSaving, setOvSaving] = useState(false);
   const [ovNotice, setOvNotice] = useState("");
+  const [counterOffer, setCounterOffer] = useState<{
+    letter: string;
+    projected_total_savings: number;
+    counter_effective_apr_pct: number;
+  } | null>(null);
+  const [coLoading, setCoLoading] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const loadAll = useCallback(async () => {
     const [me, ag] = await Promise.all([api.me(), api.getAgreement(id)]);
@@ -110,6 +117,24 @@ export default function AgreementDetailPage() {
     } finally {
       setOvSaving(false);
     }
+  }
+
+  async function handleCounterOffer() {
+    if (!agreement) return;
+    setCoLoading(true);
+    setCopied(false);
+    try {
+      const res = await api.generateCounterOffer(agreement.id);
+      setCounterOffer(res);
+    } finally {
+      setCoLoading(false);
+    }
+  }
+
+  function copyCounterOffer() {
+    if (!counterOffer) return;
+    navigator.clipboard.writeText(counterOffer.letter);
+    setCopied(true);
   }
 
   if (loading) {
@@ -195,20 +220,63 @@ export default function AgreementDetailPage() {
                 {agreement.risk_grade}
               </span>
             </div>
-            <button
-              onClick={() =>
-                api.download(
-                  `/api/v1/agreements/${agreement.id}/export/report.md`,
-                  `termlens_report_${agreement.id.slice(0, 8)}.md`
-                )
-              }
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Export Audit Report (.md)
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={handleCounterOffer}
+                disabled={coLoading}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+              >
+                {coLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Edit3 className="h-3.5 w-3.5" />}
+                Counter-Offer Email
+              </button>
+              <button
+                onClick={() =>
+                  api.download(
+                    `/api/v1/agreements/${agreement.id}/export/report.md`,
+                    `termlens_report_${agreement.id.slice(0, 8)}.md`
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export Audit Report (.md)
+              </button>
+            </div>
           </div>
         </div>
+
+        {counterOffer && (
+          <div className="mt-5 rounded-2xl border border-teal-200 bg-teal-50/50 p-5 shadow-sm">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Data-Backed Lender Counter-Offer · Est. Savings{" "}
+                  <span className="text-emerald-700">{fmtMoney(counterOffer.projected_total_savings)}</span>
+                </h3>
+                <p className="text-xs text-slate-600">
+                  Target Effective APR: {fmtPct(counterOffer.counter_effective_apr_pct)}
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={copyCounterOffer}
+                  className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700"
+                >
+                  {copied ? "Copied!" : "Copy Email"}
+                </button>
+                <button
+                  onClick={() => setCounterOffer(null)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-600"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+            <pre className="whitespace-pre-wrap rounded-xl border border-slate-200 bg-white p-4 font-sans text-xs leading-relaxed text-slate-800">
+              {counterOffer.letter}
+            </pre>
+          </div>
+        )}
 
         {/* Key Metric Cards */}
         {t && (

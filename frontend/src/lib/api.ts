@@ -190,6 +190,16 @@ export const api = {
   getCompliance(id: string) {
     return request<TilaComplianceResult>(`/api/v1/agreements/${id}/compliance`);
   },
+  generateCounterOffer(id: string) {
+    return request<{
+      subject: string;
+      letter: string;
+      recommended_apr_pct: number;
+      counter_effective_apr_pct: number;
+      projected_total_savings: number;
+      asks_count: number;
+    }>(`/api/v1/agreements/${id}/counter-offer`, { method: "POST" });
+  },
   async download(path: string, filename: string) {
     const token = getToken();
     const res = await fetch(`${API_BASE}${path}`, {
