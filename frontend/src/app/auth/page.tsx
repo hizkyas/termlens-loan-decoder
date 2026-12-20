@@ -2,7 +2,7 @@
 
 import { FormEvent, Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Loader2, ShieldCheck } from "lucide-react";
+import { Loader2, ShieldCheck, Sparkles } from "lucide-react";
 import { api, getToken, setToken } from "@/lib/api";
 
 function AuthFormInner() {
@@ -39,6 +39,20 @@ function AuthFormInner() {
       router.push("/dashboard");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleDemo() {
+    setError("");
+    setLoading(true);
+    try {
+      const res = await api.demoLogin();
+      setToken(res.access_token);
+      router.push("/dashboard");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Demo login failed.");
     } finally {
       setLoading(false);
     }
@@ -140,12 +154,38 @@ function AuthFormInner() {
             {mode === "register" ? "Create account" : "Sign in"}
           </button>
         </form>
+
+        <div className="mt-4 border-t border-slate-100 pt-4">
+          <button
+            type="button"
+            onClick={handleDemo}
+            disabled={loading}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-teal-200 bg-teal-50 py-2.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-60"
+          >
+            <Sparkles className="h-4 w-4" />
+            Try Live Demo (No Sign-Up · Pre-Loaded Loans)
+          </button>
+        </div>
       </div>
     </div>
   );
 }
 
 export default function AuthPage() {
+  async function handleDemo() {
+    setError("");
+    setLoading(true);
+    try {
+      const res = await api.demoLogin();
+      setToken(res.access_token);
+      router.push("/dashboard");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Demo login failed.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
     <Suspense fallback={<div className="min-h-screen bg-slate-50" />}>
       <AuthFormInner />

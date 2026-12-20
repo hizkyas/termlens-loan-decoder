@@ -81,6 +81,9 @@ export const api = {
   me() {
     return request<User>("/api/v1/auth/me");
   },
+  demoLogin() {
+    return request<AuthResponse>("/api/v1/auth/demo", { method: "POST" });
+  },
   listSamples() {
     return request<SampleInfo[]>("/api/v1/samples");
   },
