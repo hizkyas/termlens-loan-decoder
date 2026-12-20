@@ -8,6 +8,7 @@ import re
 from sqlalchemy.orm import Session
 
 from app.db.models import Agreement, AgreementTerms, AuditLog, DocumentChunk, RiskFlag, User
+from app.ml.vector_store import compute_hashed_dense_embedding
 from app.services.ai_provider import extract_agreement_terms
 from app.services.finance_engine import compute_loan_metrics, compute_risk_score
 from app.services.pdf_parser import parse_document
@@ -126,6 +127,7 @@ def ingest_and_analyze_agreement(
                 char_end=ch.char_end,
                 heading=ch.heading,
                 text=ch.text,
+                embedding_json=compute_hashed_dense_embedding(f"{ch.heading} {ch.text}"),
             )
         )
 
