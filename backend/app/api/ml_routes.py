@@ -6,6 +6,7 @@ from app.api.deps import get_current_user, get_owned_agreement
 from app.db.models import Agreement, AuditLog, User
 from app.db.session import get_db
 from app.ml.drift import compute_drift_report
+from app.ml.market_feed import fetch_live_market_rates
 from app.ml.registry import get_model_card, predict_agreement_ml_insights, retrain_models
 
 router = APIRouter(prefix="/api/v1/ml", tags=["ml"])
@@ -69,3 +70,29 @@ def retrain(
     )
     db.commit()
     return card
+
+
+@router.get("/market-rates")
+def market_rates():
+    return fetch_live_market_rates()
+
+
+@router.post("/sync-market-rates")
+def sync_market_rates_and_retrain(
+    auto_retrain: bool = True,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    feed = fetch_live_market_rates()
+    card = retrain_models() if auto_retrain else get_model_card()
+    db.add(
+        AuditLog(
+            user_id=user.id,
+            agreement_id=None,
+            action="market_rates_synced",
+            actor_email=user.email,
+            details_json={"source": feed["source"], "rates_pct": feed["rates_pct"], "retrained": auto_retrain},
+        )
+    )
+    db.commit()
+    return {"feed": feed, "model_version": card["model_version"], "artifact_sha256": card["artifact_sha256"][:16]}
