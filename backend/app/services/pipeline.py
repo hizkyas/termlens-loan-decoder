@@ -4,16 +4,16 @@ from __future__ import annotations
 
 import os
 import re
-from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.db.models import Agreement, AgreementTerms, AuditLog, DocumentChunk, RiskFlag, User
 from app.services.ai_provider import extract_agreement_terms
 from app.services.finance_engine import compute_loan_metrics, compute_risk_score
 from app.services.pdf_parser import parse_document
 from app.services.risk_analyzer import build_plain_english_summary, evaluate_risk_flags
+from app.services.storage import store_agreement_bytes
+from app.services.webhooks import dispatch_webhook_event
 
 
 def _safe_filename(name: str) -> str:
@@ -30,7 +30,6 @@ def ingest_and_analyze_agreement(
     lender_override: str | None = None,
     is_sample: bool = False,
 ) -> Agreement:
-    settings = get_settings()
     doc = parse_document(content, filename)
     extraction = extract_agreement_terms(doc, filename=filename)
     data = extraction.data
@@ -53,12 +52,9 @@ def ingest_and_analyze_agreement(
     risk_score, risk_grade = compute_risk_score(flags)
     summary = build_plain_english_summary(title, data, metrics, flags)
 
-    # Persist uploaded file safely outside public web root
-    upload_root = Path(settings.upload_dir)
-    upload_root.mkdir(parents=True, exist_ok=True)
+    # Persist uploaded file via pluggable storage (S3/MinIO or local disk)
     safe_name = _safe_filename(filename)
-    stored_path = upload_root / f"{doc.sha256[:16]}_{safe_name}"
-    stored_path.write_bytes(content)
+    stored_path = store_agreement_bytes(f"{doc.sha256[:16]}_{safe_name}", content)
 
     agreement = Agreement(
         user_id=user.id,
@@ -172,6 +168,29 @@ def ingest_and_analyze_agreement(
 
     db.commit()
     db.refresh(agreement)
+
+    # Fire signed outbound webhooks if configured
+    dispatch_webhook_event(
+        db,
+        user.id,
+        "agreement.analyzed",
+        {
+            "agreement_id": agreement.id,
+            "title": agreement.title,
+            "risk_score": risk_score,
+            "risk_grade": risk_grade,
+        },
+    )
+    if any(fl["severity"] == "high" for fl in flags):
+        dispatch_webhook_event(
+            db,
+            user.id,
+            "risk.high_detected",
+            {
+                "agreement_id": agreement.id,
+                "high_risk_rules": [fl["rule_code"] for fl in flags if fl["severity"] == "high"],
+            },
+        )
     return agreement
 
 
