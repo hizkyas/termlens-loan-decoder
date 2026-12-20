@@ -13,6 +13,7 @@ from app.core.security import create_access_token, hash_password, verify_passwor
 from app.db.models import Agreement, AuditLog, ChatMessage, RiskFlag, Scenario, User
 from app.db.session import SessionLocal, get_db
 from app.services.job_queue import enqueue_job, get_job, iter_job_sse_events
+from app.worker import list_dlq
 from app.schemas.api import (
     AgreementDetailOut,
     AgreementSummaryOut,
@@ -263,6 +264,11 @@ async def upload_agreement_async(
             db_worker.close()
 
     return enqueue_job(user_id=user.id, filename=filename, fn=_task)
+
+
+@router.get("/jobs/dlq", tags=["jobs"])
+def get_dead_letter_jobs(user: User = Depends(get_current_user)):
+    return {"items": list_dlq(user_id=user.id)}
 
 
 @router.get("/jobs/{job_id}", tags=["jobs"])
