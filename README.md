@@ -1,5 +1,8 @@
 # TermLens — Loan, Mortgage & Credit Agreement Decoder
 
+[![CI](https://github.com/hizkyas/termlens/actions/workflows/ci.yml/badge.svg)](https://github.com/hizkyas/termlens/actions/workflows/ci.yml)
+[![CD](https://github.com/hizkyas/termlens/actions/workflows/cd.yml/badge.svg)](https://github.com/hizkyas/termlens/actions/workflows/cd.yml)
+
 TermLens is a full-stack fintech + AI web application that helps borrowers and analysts **decode loan, mortgage, and credit agreements before signing**. It separates deterministic financial math from AI extraction, verifies every cited quote directly against the parsed PDF text, and gives users interactive payoff/refinance simulations and side-by-side comparisons.
 
 ## Key Features
