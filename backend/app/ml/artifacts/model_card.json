@@ -1,0 +1,383 @@
+{
+  "model_version": "ml-v1.0.0",
+  "trained_at": "2026-12-20T09:05:34.267401+00:00",
+  "artifact_sha256": "1e8e7f818eed655924c76f3df32ad646c816d22f8f4de27bdb4404c1ca074d42",
+  "feature_names": [
+    "principal_log",
+    "term_months",
+    "origination_fee_pct",
+    "other_upfront_fee_pct",
+    "late_fee_pct",
+    "grace_period_days",
+    "prepayment_penalty",
+    "is_variable_rate",
+    "has_balloon",
+    "loan_type_auto",
+    "loan_type_mortgage",
+    "loan_type_personal",
+    "loan_type_business",
+    "loan_type_credit_card",
+    "loan_type_student",
+    "effective_apr_pct"
+  ],
+  "disclaimer": "Market regression, anomaly detection, and clustering models are trained on a clearly labeled synthetic benchmark distribution (n=1200) for demonstration and can be retrained on proprietary lender datasets with zero code changes.",
+  "clause_classifier": {
+    "task": "Supervised Multi-Class NLP Clause Risk Classification",
+    "dataset_size": 144,
+    "num_classes": 8,
+    "classes": [
+      "balloon_payment",
+      "collateral_risk",
+      "fee_trap",
+      "late_fee_strict",
+      "legal_waiver",
+      "prepayment_penalty",
+      "safe_standard",
+      "variable_rate_risk"
+    ],
+    "selected_model": "logistic_regression",
+    "cv_strategy": "5-fold StratifiedKFold",
+    "model_comparison": [
+      {
+        "model": "logistic_regression",
+        "cv_accuracy": 0.6458,
+        "cv_precision_macro": 0.6239,
+        "cv_recall_macro": 0.666,
+        "cv_f1_macro": 0.635,
+        "cv_roc_auc_macro": 0.9037
+      },
+      {
+        "model": "complement_nb",
+        "cv_accuracy": 0.5833,
+        "cv_precision_macro": 0.579,
+        "cv_recall_macro": 0.6,
+        "cv_f1_macro": 0.5826,
+        "cv_roc_auc_macro": 0.8945
+      },
+      {
+        "model": "calibrated_linear_svc",
+        "cv_accuracy": 0.6042,
+        "cv_precision_macro": 0.5772,
+        "cv_recall_macro": 0.626,
+        "cv_f1_macro": 0.5866,
+        "cv_roc_auc_macro": 0.88
+      }
+    ],
+    "best_metrics": {
+      "accuracy": 0.6458,
+      "f1_macro": 0.635,
+      "roc_auc_macro": 0.9037
+    },
+    "confusion_matrix": [
+      [
+        15,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        7,
+        0,
+        1,
+        3,
+        0,
+        3,
+        2
+      ],
+      [
+        0,
+        0,
+        16,
+        1,
+        0,
+        2,
+        1,
+        0
+      ],
+      [
+        1,
+        0,
+        4,
+        10,
+        0,
+        0,
+        0,
+        1
+      ],
+      [
+        0,
+        3,
+        0,
+        0,
+        12,
+        0,
+        1,
+        0
+      ],
+      [
+        1,
+        0,
+        2,
+        0,
+        1,
+        12,
+        2,
+        0
+      ],
+      [
+        3,
+        2,
+        2,
+        2,
+        4,
+        4,
+        4,
+        3
+      ],
+      [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        17
+      ]
+    ],
+    "top_terms_per_class": {
+      "balloon_payment": [
+        "balloon",
+        "final",
+        "maturity",
+        "end",
+        "000",
+        "principal",
+        "balloon balance",
+        "monthly"
+      ],
+      "collateral_risk": [
+        "default",
+        "vehicle",
+        "lender",
+        "pledged",
+        "collateral",
+        "equipment",
+        "acceleration",
+        "cross"
+      ],
+      "fee_trap": [
+        "fee",
+        "closing",
+        "non",
+        "origination",
+        "account",
+        "equal",
+        "refundable",
+        "non refundable"
+      ],
+      "late_fee_strict": [
+        "late",
+        "grace",
+        "payment",
+        "day",
+        "delinquency",
+        "grace period",
+        "applies",
+        "billing cycle"
+      ],
+      "legal_waiver": [
+        "arbitration",
+        "waives",
+        "notice",
+        "borrower waives",
+        "dispute",
+        "borrower",
+        "right",
+        "exclusively"
+      ],
+      "prepayment_penalty": [
+        "prepayment",
+        "early",
+        "penalty",
+        "payoff",
+        "early payoff",
+        "months",
+        "fee",
+        "refinancing"
+      ],
+      "safe_standard": [
+        "time",
+        "scheduled",
+        "fees",
+        "days",
+        "monthly",
+        "release",
+        "scheduled monthly",
+        "agreement"
+      ],
+      "variable_rate_risk": [
+        "rate",
+        "variable",
+        "apr",
+        "adjustable",
+        "index",
+        "reset",
+        "99",
+        "margin"
+      ]
+    }
+  },
+  "apr_regressor": {
+    "task": "Regression \u2014 Fair Market Effective APR Prediction",
+    "data_source": "Synthetic benchmark market dataset (n=1200, clearly labeled)",
+    "selected_model": "random_forest",
+    "cv_strategy": "5-fold KFold",
+    "model_comparison": [
+      {
+        "model": "ridge",
+        "cv_mae": 1.015,
+        "cv_rmse": 1.366,
+        "cv_r2": 0.9304
+      },
+      {
+        "model": "random_forest",
+        "cv_mae": 0.853,
+        "cv_rmse": 1.153,
+        "cv_r2": 0.9504
+      },
+      {
+        "model": "gradient_boosting",
+        "cv_mae": 0.867,
+        "cv_rmse": 1.163,
+        "cv_r2": 0.9495
+      }
+    ],
+    "best_metrics": {
+      "mae": 0.853,
+      "rmse": 1.153,
+      "r2": 0.9504
+    },
+    "feature_importance": [
+      {
+        "feature": "loan_type_credit_card",
+        "importance": 0.4612
+      },
+      {
+        "feature": "origination_fee_pct",
+        "importance": 0.2265
+      },
+      {
+        "feature": "term_months",
+        "importance": 0.0991
+      },
+      {
+        "feature": "grace_period_days",
+        "importance": 0.0886
+      },
+      {
+        "feature": "loan_type_auto",
+        "importance": 0.0519
+      },
+      {
+        "feature": "late_fee_pct",
+        "importance": 0.0217
+      },
+      {
+        "feature": "loan_type_student",
+        "importance": 0.0166
+      },
+      {
+        "feature": "principal_log",
+        "importance": 0.012
+      },
+      {
+        "feature": "other_upfront_fee_pct",
+        "importance": 0.01
+      },
+      {
+        "feature": "loan_type_mortgage",
+        "importance": 0.0049
+      }
+    ]
+  },
+  "anomaly_detector": {
+    "task": "Unsupervised Anomaly Detection (Isolation Forest)",
+    "contamination": 0.08,
+    "roc_auc_vs_injected_outliers": 1.0,
+    "pr_auc_vs_injected_outliers": 0.9999,
+    "f1_vs_injected_outliers": 0.9733,
+    "baseline_samples": 1200
+  },
+  "market_clustering": {
+    "task": "Unsupervised K-Means Market Segmentation + PCA Projection",
+    "selected_k": 4,
+    "silhouette_score": 0.3602,
+    "davies_bouldin_index": 1.0683,
+    "pca_explained_variance_ratio": [
+      0.3994,
+      0.2047
+    ],
+    "k_sweep": [
+      {
+        "k": 3,
+        "silhouette": 0.3397,
+        "davies_bouldin": 1.102
+      },
+      {
+        "k": 4,
+        "silhouette": 0.3594,
+        "davies_bouldin": 1.0728
+      },
+      {
+        "k": 5,
+        "silhouette": 0.3747,
+        "davies_bouldin": 1.0401
+      },
+      {
+        "k": 6,
+        "silhouette": 0.3733,
+        "davies_bouldin": 1.1953
+      }
+    ],
+    "clusters": [
+      {
+        "cluster_id": 0,
+        "name": "High-APR Revolving / Short-Term",
+        "count": 101,
+        "avg_effective_apr": 20.82,
+        "avg_origination_pct": 0.37,
+        "avg_term_months": 24.7
+      },
+      {
+        "cluster_id": 1,
+        "name": "Long-Term Mortgage Tier",
+        "count": 242,
+        "avg_effective_apr": 5.95,
+        "avg_origination_pct": 0.97,
+        "avg_term_months": 266.0
+      },
+      {
+        "cluster_id": 2,
+        "name": "High-Fee / Restrictive Risk",
+        "count": 91,
+        "avg_effective_apr": 20.12,
+        "avg_origination_pct": 5.89,
+        "avg_term_months": 119.7
+      },
+      {
+        "cluster_id": 3,
+        "name": "Standard Prime Fixed",
+        "count": 766,
+        "avg_effective_apr": 9.41,
+        "avg_origination_pct": 1.32,
+        "avg_term_months": 59.4
+      }
+    ]
+  }
+}
