@@ -100,6 +100,42 @@ def me(user: User = Depends(get_current_user)):
     return UserOut.model_validate(user)
 
 
+@router.post("/auth/demo", response_model=AuthResponse, tags=["auth"])
+def demo_login(request: Request, db: Session = Depends(get_db)):
+    """1-click demo login that provisions & seeds a sandbox account with all 3 sample PDFs."""
+    settings = get_settings()
+    rate_limiter.check(client_key(request, "auth"), settings.rate_limit_auth_per_min)
+
+    demo_email = "demo@termlens.dev"
+    user = db.scalar(select(User).where(User.email == demo_email))
+    if user is None:
+        user = User(
+            email=demo_email,
+            full_name="TermLens Demo Analyst",
+            password_hash=hash_password("TermLensDemo!2026"),
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+    existing_count = db.query(Agreement).filter(Agreement.user_id == user.id).count()
+    if existing_count == 0:
+        for sid in ("auto_loan_trap", "arm_mortgage", "fair_personal_loan"):
+            pdf_bytes, meta = build_sample_pdf(sid)
+            ingest_and_analyze_agreement(
+                db=db,
+                user=user,
+                content=pdf_bytes,
+                filename=meta["filename"],
+                title_override=meta["title"],
+                lender_override=meta["lender_name"],
+                is_sample=True,
+            )
+
+    token = create_access_token(user.id, {"email": user.email, "demo": True})
+    return AuthResponse(access_token=token, user=UserOut.model_validate(user))
+
+
 # --- Samples catalog ---
 @router.get("/samples", tags=["agreements"])
 def list_samples():
