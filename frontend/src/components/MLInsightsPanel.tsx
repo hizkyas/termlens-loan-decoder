@@ -141,6 +141,32 @@ export function MLInsightsPanel({
               </p>
             </div>
           </div>
+          {reg.shap_breakdown && reg.shap_breakdown.contributions.length > 0 && (
+            <div className="mt-4 border-t border-slate-100 pt-3">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                SHAP Feature Attribution (Base {fmtPct(reg.shap_breakdown.base_apr_pct)} →{" "}
+                {fmtPct(reg.shap_breakdown.predicted_apr_pct)})
+              </p>
+              <div className="space-y-1.5">
+                {reg.shap_breakdown.contributions.map((c) => {
+                  const pos = c.apr_contribution >= 0;
+                  return (
+                    <div key={c.feature} className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-600">{c.label}</span>
+                      <span
+                        className={`tabular-nums font-semibold ${
+                          pos ? "text-rose-600" : "text-emerald-700"
+                        }`}
+                      >
+                        {pos ? "+" : ""}
+                        {c.apr_contribution.toFixed(2)}% APR
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">

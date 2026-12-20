@@ -11,6 +11,7 @@ import joblib
 import numpy as np
 
 from app.ml.data.market_dataset import build_feature_vector
+from app.ml.explainability import compute_apr_shap_contributions
 from app.ml.training import MODEL_BUNDLE_PATH, MODEL_CARD_PATH, train_and_save_all
 
 _lock = threading.Lock()
@@ -127,8 +128,11 @@ def predict_agreement_ml_insights(agreement: Any) -> dict[str, Any]:
         loan_type=agreement.loan_type,
     ).reshape(1, -1)
 
-    # 1. Fair Market APR Regression
+    # 1. Fair Market APR Regression + SHAP-style additive attribution
     predicted_apr = float(bundle["apr_regressor"].predict(x_base)[0])
+    shap_breakdown = compute_apr_shap_contributions(
+        bundle["apr_regressor"], x_base, bundle["market_X_with_apr"]
+    )
     mae = float(bundle["cv_apr_mae"])
     actual_eff_apr = float(t.effective_apr_pct)
     apr_delta = round(actual_eff_apr - predicted_apr, 2)
@@ -185,6 +189,7 @@ def predict_agreement_ml_insights(agreement: Any) -> dict[str, Any]:
             "verdict": pricing_verdict,
             "model_r2": card["apr_regressor"]["best_metrics"]["r2"],
             "model_name": card["apr_regressor"]["selected_model"],
+            "shap_breakdown": shap_breakdown,
         },
         "anomaly_detection": {
             "is_anomaly": is_anomaly,

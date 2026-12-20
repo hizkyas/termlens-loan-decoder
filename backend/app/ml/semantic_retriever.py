@@ -53,3 +53,42 @@ def reciprocal_rank_fusion(
         scores[idx] = scores.get(idx, 0.0) + 1.0 / (k + rank + 1)
     fused = sorted(scores.items(), key=lambda x: x[1], reverse=True)
     return [(idx, round(score, 4)) for idx, score in fused]
+
+
+def mmr_rerank_chunks(
+    fused: list[tuple[int, float]],
+    chunks: list,
+    top_k: int = 3,
+    lambda_param: float = 0.72,
+) -> list[tuple[int, float]]:
+    """Maximal Marginal Relevance (MMR) reranker to avoid redundant chunk citations."""
+    if len(fused) <= top_k:
+        return fused
+
+    texts = [re.sub(r"\s+", " ", f"{c.heading}. {c.text}") for c in chunks]
+    vec = TfidfVectorizer(stop_words="english")
+    try:
+        mat = vec.fit_transform(texts)
+        sim_matrix = cosine_similarity(mat)
+    except ValueError:
+        return fused[:top_k]
+
+    max_score = max((s for _, s in fused), default=1.0) or 1.0
+    rel_map = {idx: s / max_score for idx, s in fused}
+    candidates = [idx for idx, _ in fused]
+    selected: list[int] = []
+
+    while candidates and len(selected) < top_k:
+        best_idx = candidates[0]
+        best_mmr = -1e9
+        for cand in candidates:
+            red = max((float(sim_matrix[cand, sel]) for sel in selected), default=0.0)
+            mmr = lambda_param * rel_map[cand] - (1.0 - lambda_param) * red
+            if mmr > best_mmr:
+                best_mmr = mmr
+                best_idx = cand
+        selected.append(best_idx)
+        candidates.remove(best_idx)
+
+    score_map = dict(fused)
+    return [(idx, score_map[idx]) for idx in selected]

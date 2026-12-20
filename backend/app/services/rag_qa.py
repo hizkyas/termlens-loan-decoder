@@ -9,9 +9,10 @@ from collections import Counter
 from typing import Any
 
 from app.core.config import get_settings
-from app.ml.semantic_retriever import reciprocal_rank_fusion, semantic_rank_chunks
+from app.ml.semantic_retriever import mmr_rerank_chunks, reciprocal_rank_fusion, semantic_rank_chunks
 from app.services.ai_provider import _call_gemini, _call_ollama, _call_openai
 from app.services.pdf_parser import verify_quote
+from app.services.pii_redactor import redact_pii
 
 logger = logging.getLogger(__name__)
 
@@ -70,8 +71,9 @@ def retrieve_top_chunks(question: str, chunks: list, top_k: int = 3) -> list[dic
     semantic_scores = dict(semantic_ranked)
 
     fused = reciprocal_rank_fusion(lexical_order, semantic_order)
+    reranked = mmr_rerank_chunks(fused, chunks, top_k=top_k)
     results: list[dict[str, Any]] = []
-    for pos_idx, rrf_score in fused[:top_k]:
+    for pos_idx, rrf_score in reranked:
         chunk = chunks[pos_idx]
         # Pick the most relevant sentence as the concise quote
         sentences = re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", chunk.text).strip())
@@ -151,7 +153,8 @@ def answer_agreement_question(
         settings.gemini_api_key or settings.openai_api_key or settings.ai_provider.lower() == "ollama"
     ):
         context_block = "\n\n".join(
-            f"[Page {r['page_number']} — {r['heading']}]\n{r['full_chunk']}" for r in retrieved
+            f"[Page {r['page_number']} — {r['heading']}]\n{redact_pii(r['full_chunk']).sanitized_text}"
+            for r in retrieved
         )
         prompt = (
             "You are TermLens, a precise financial agreement assistant. Answer the question using ONLY "

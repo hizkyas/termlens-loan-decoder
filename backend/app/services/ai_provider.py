@@ -21,6 +21,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.services.pdf_parser import ParsedDocument, verify_quote
+from app.services.pii_redactor import redact_pii
 
 logger = logging.getLogger(__name__)
 
@@ -462,7 +463,7 @@ def extract_agreement_terms(doc: ParsedDocument, filename: str = "") -> Extracti
     if provider == "deterministic":
         return baseline
 
-    prompt = _LLM_SCHEMA_PROMPT + doc.full_text[:18000]
+    prompt = _LLM_SCHEMA_PROMPT + redact_pii(doc.full_text[:18000]).sanitized_text
     try:
         if provider in ("gemini", "auto") and settings.gemini_api_key:
             raw = _call_gemini(prompt, settings.gemini_api_key, settings.gemini_model, settings.ai_timeout_seconds)

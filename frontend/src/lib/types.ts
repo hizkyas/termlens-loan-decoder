@@ -233,6 +233,16 @@ export interface MLInsights {
     verdict: string;
     model_r2: number;
     model_name: string;
+    shap_breakdown?: {
+      base_apr_pct: number;
+      predicted_apr_pct: number;
+      contributions: {
+        feature: string;
+        label: string;
+        feature_value: number;
+        apr_contribution: number;
+      }[];
+    };
   };
   anomaly_detection: {
     is_anomaly: boolean;
@@ -351,5 +361,36 @@ export interface DriftReport {
     severity: "stable" | "moderate" | "high";
     observed_mean: number;
     baseline_median: number;
+  }[];
+}
+
+export interface MonteCarloResult {
+  paths: number;
+  initial_payment: number;
+  p50_peak_payment: number;
+  p90_peak_payment: number;
+  p99_peak_payment: number;
+  p90_payment_shock_pct: number;
+  rate_cap_pct: number;
+  trajectory: {
+    year: number;
+    p10_payment: number;
+    p50_payment: number;
+    p90_payment: number;
+    p99_payment: number;
+    p50_rate_pct: number;
+    p90_rate_pct: number;
+  }[];
+}
+
+export interface TilaComplianceResult {
+  overall_status: "compliant" | "review" | "non_compliant";
+  apr_tolerance_pct: number;
+  is_irregular_transaction: boolean;
+  checks: {
+    rule: string;
+    status: "pass" | "warn" | "fail";
+    expected: string;
+    actual: string;
   }[];
 }
