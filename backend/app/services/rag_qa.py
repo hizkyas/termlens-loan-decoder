@@ -9,6 +9,7 @@ from collections import Counter
 from typing import Any
 
 from app.core.config import get_settings
+from app.ml.semantic_retriever import reciprocal_rank_fusion, semantic_rank_chunks
 from app.services.ai_provider import _call_gemini, _call_ollama, _call_openai
 from app.services.pdf_parser import verify_quote
 
@@ -60,8 +61,18 @@ def retrieve_top_chunks(question: str, chunks: list, top_k: int = 3) -> list[dic
             scored.append((score, chunk))
 
     scored.sort(key=lambda x: x[0], reverse=True)
+    # Hybrid Retrieval: fuse BM25 lexical ranking with TF-IDF/LSA semantic cosine similarity via RRF
+    pos_map = {id(c): idx for idx, c in enumerate(chunks)}
+    lexical_order = [pos_map[id(ch)] for _, ch in scored]
+    bm25_scores = {pos_map[id(ch)]: sc for sc, ch in scored}
+    semantic_ranked = semantic_rank_chunks(question, chunks, top_k=max(top_k * 2, 5))
+    semantic_order = [idx for idx, _ in semantic_ranked]
+    semantic_scores = dict(semantic_ranked)
+
+    fused = reciprocal_rank_fusion(lexical_order, semantic_order)
     results: list[dict[str, Any]] = []
-    for score, chunk in scored[:top_k]:
+    for pos_idx, rrf_score in fused[:top_k]:
+        chunk = chunks[pos_idx]
         # Pick the most relevant sentence as the concise quote
         sentences = re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", chunk.text).strip())
         best_sent = max(
@@ -76,7 +87,7 @@ def retrieve_top_chunks(question: str, chunks: list, top_k: int = 3) -> list[dic
                 "heading": chunk.heading,
                 "quote": best_sent[:280],
                 "verified": True,
-                "score": round(score, 3),
+                "score": round(float(bm25_scores.get(pos_idx, 0.0) + semantic_scores.get(pos_idx, 0.0) + rrf_score), 3),
                 "full_chunk": chunk.text,
             }
         )
