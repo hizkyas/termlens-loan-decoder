@@ -12,8 +12,11 @@ RUN pip install --upgrade pip && \
 
 COPY app ./app
 COPY evals ./evals
+COPY alembic.ini ./alembic.ini
+COPY alembic ./alembic
 
-RUN useradd --create-home appuser && mkdir -p /app/uploads && chown -R appuser:appuser /app
+RUN python -m app.ml.training && \
+    useradd --create-home appuser && mkdir -p /app/uploads && chown -R appuser:appuser /app
 USER appuser
 
 EXPOSE 8000

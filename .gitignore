@@ -5,12 +5,18 @@ backend/.venv/
 *.db
 backend/uploads/
 .pytest_cache/
+.coverage
+htmlcov/
 
 # Node / Next.js
 frontend/node_modules/
 frontend/.next/
 frontend/out/
 frontend/next-env.d.ts
+*.tsbuildinfo
+
+# ML binary artifacts (reproducible via python -m app.ml.training; keep model_card.json)
+backend/app/ml/artifacts/*.joblib
 
 # Env & IDE
 .env
