@@ -1,0 +1,51 @@
+databases:
+  - name: termlens-postgres
+    plan: starter
+    databaseName: termlens
+    user: termlens
+
+services:
+  - type: redis
+    name: termlens-redis
+    plan: starter
+    maxmemoryPolicy: allkeys-lru
+
+  - type: web
+    name: termlens-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: termlens-postgres
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: termlens-redis
+          property: connectionString
+      - key: JWT_SECRET_KEY
+        generateValue: true
+
+  - type: worker
+    name: termlens-worker
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    dockerCommand: python -m app.worker
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: termlens-postgres
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: termlens-redis
+          property: connectionString
