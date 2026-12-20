@@ -162,6 +162,7 @@ class DocumentChunk(Base):
     char_end: Mapped[int] = mapped_column(Integer, default=0)
     heading: Mapped[str] = mapped_column(String(180), default="")
     text: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding_json: Mapped[list] = mapped_column(JSON, default=list)
 
     agreement: Mapped["Agreement"] = relationship(back_populates="chunks")
 
