@@ -1,0 +1,15 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: termlens-worker-redis-scaler
+spec:
+  scaleTargetRef:
+    name: termlens-worker
+  minReplicaCount: {{ .Values.worker.minReplicas }}
+  maxReplicaCount: {{ .Values.worker.maxReplicas }}
+  triggers:
+    - type: redis
+      metadata:
+        address: termlens-redis:6379
+        listName: termlens:queue:ingest
+        listLength: "{{ .Values.worker.redisQueueLengthTarget }}"

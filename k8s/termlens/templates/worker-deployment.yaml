@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: termlens-worker
+  labels:
+    app: termlens-worker
+spec:
+  replicas: {{ .Values.worker.minReplicas }}
+  selector:
+    matchLabels:
+      app: termlens-worker
+  template:
+    metadata:
+      labels:
+        app: termlens-worker
+    spec:
+      containers:
+        - name: worker
+          image: {{ .Values.worker.image }}
+          command: ["python", "-m", "app.worker"]
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
