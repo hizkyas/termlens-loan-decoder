@@ -13,6 +13,7 @@ from app.core.security import create_access_token, hash_password, verify_passwor
 from app.db.models import Agreement, AuditLog, ChatMessage, RiskFlag, Scenario, User
 from app.db.session import SessionLocal, get_db
 from app.services.job_queue import enqueue_job, get_job, iter_job_sse_events
+from app.services.negotiation import generate_counter_offer
 from app.worker import list_dlq
 from app.schemas.api import (
     AgreementDetailOut,
@@ -502,6 +503,30 @@ def get_tila_compliance(
         monthly_payment_computed=t.monthly_payment_computed,
         balloon_payment_amount=t.balloon_payment_amount,
     )
+
+
+@router.post("/agreements/{agreement_id}/counter-offer", tags=["agreements"])
+def create_counter_offer(
+    agreement_id: str,
+    target_apr_pct: float | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    agreement = get_owned_agreement(agreement_id, user, db)
+    if agreement.terms is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Agreement terms missing.")
+    result = generate_counter_offer(agreement, target_apr_pct=target_apr_pct)
+    db.add(
+        AuditLog(
+            user_id=user.id,
+            agreement_id=agreement.id,
+            action="counter_offer_generated",
+            actor_email=user.email,
+            details_json={"projected_total_savings": result["projected_total_savings"]},
+        )
+    )
+    db.commit()
+    return result
 
 
 # --- Grounded Q&A ---
