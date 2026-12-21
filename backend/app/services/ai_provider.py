@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -385,6 +386,24 @@ def _parse_json_object(raw: str) -> dict[str, Any]:
     return json.loads(raw[start : end + 1])
 
 
+_VALID_LOAN_TYPES = {"mortgage", "auto", "personal", "credit_card", "business", "student", "other"}
+_VALID_RATE_TYPES = {"fixed", "variable", "intro_variable"}
+_NON_NEGATIVE_NUMERIC_FIELDS = {
+    "principal_amount",
+    "nominal_apr_pct",
+    "stated_apr_pct",
+    "origination_fee_amount",
+    "other_upfront_fees",
+    "annual_fee",
+    "late_fee_amount",
+    "late_fee_pct",
+    "prepayment_penalty_pct",
+    "intro_rate_pct",
+    "max_rate_cap_pct",
+    "balloon_payment_amount",
+}
+
+
 def _merge_llm_with_baseline(
     baseline: ExtractionResult,
     llm_data: dict[str, Any],
@@ -396,13 +415,26 @@ def _merge_llm_with_baseline(
     for key, val in llm_data.items():
         if key not in merged or val is None:
             continue
-        if isinstance(merged[key], (int, float)) and isinstance(val, (int, float)):
+        if key == "loan_type" and (not isinstance(val, str) or val.strip() not in _VALID_LOAN_TYPES):
+            continue
+        if key == "rate_type" and (not isinstance(val, str) or val.strip() not in _VALID_RATE_TYPES):
+            continue
+        if key == "term_months":
+            if not isinstance(val, (int, float)) or isinstance(val, bool) or int(val) < 1 or int(val) > 600:
+                continue
+            merged[key] = int(val)
+            confidence[key] = max(confidence.get(key, 0.7), 0.88)
+            continue
+        if key in _NON_NEGATIVE_NUMERIC_FIELDS:
+            if not isinstance(val, (int, float)) or isinstance(val, bool) or float(val) < 0:
+                continue
+        if isinstance(merged[key], bool) and isinstance(val, bool):
+            merged[key] = val
+            confidence[key] = max(confidence.get(key, 0.7), 0.86)
+        elif isinstance(merged[key], (int, float)) and isinstance(val, (int, float)) and not isinstance(val, bool):
             if val > 0 or merged[key] == 0:
                 merged[key] = val
                 confidence[key] = max(confidence.get(key, 0.7), 0.88)
-        elif isinstance(merged[key], bool) and isinstance(val, bool):
-            merged[key] = val
-            confidence[key] = max(confidence.get(key, 0.7), 0.86)
         elif isinstance(val, str) and val.strip():
             merged[key] = val.strip()
             confidence[key] = max(confidence.get(key, 0.7), 0.86)
@@ -415,6 +447,36 @@ def _merge_llm_with_baseline(
     )
 
 
+def _post_with_retry(
+    url: str,
+    *,
+    json_payload: dict[str, Any],
+    timeout: float,
+    params: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
+    max_attempts: int = 2,
+) -> httpx.Response:
+    """Bounded retry on transient network/5xx/429 responses."""
+    retry_statuses = {429, 500, 502, 503, 504}
+    last_exc: Exception | None = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            resp = httpx.post(url, params=params, headers=headers, json=json_payload, timeout=timeout)
+            if resp.status_code in retry_statuses and attempt < max_attempts:
+                time.sleep(0.4 * attempt)
+                continue
+            resp.raise_for_status()
+            return resp
+        except (httpx.TimeoutException, httpx.ConnectError) as exc:
+            last_exc = exc
+            if attempt < max_attempts:
+                time.sleep(0.4 * attempt)
+                continue
+            raise
+    assert last_exc is not None
+    raise last_exc
+
+
 def _call_gemini(prompt: str, api_key: str, model: str, timeout: float, json_mode: bool = True) -> str:
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     gen_config: dict[str, Any] = {"temperature": 0.0}
@@ -424,8 +486,7 @@ def _call_gemini(prompt: str, api_key: str, model: str, timeout: float, json_mod
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": gen_config,
     }
-    resp = httpx.post(url, params={"key": api_key}, json=payload, timeout=timeout)
-    resp.raise_for_status()
+    resp = _post_with_retry(url, params={"key": api_key}, json_payload=payload, timeout=timeout)
     return resp.json()["candidates"][0]["content"]["parts"][0]["text"]
 
 
@@ -439,8 +500,7 @@ def _call_openai(prompt: str, api_key: str, model: str, timeout: float, json_mod
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
     headers = {"Authorization": f"Bearer {api_key}"}
-    resp = httpx.post(url, headers=headers, json=payload, timeout=timeout)
-    resp.raise_for_status()
+    resp = _post_with_retry(url, headers=headers, json_payload=payload, timeout=timeout)
     return resp.json()["choices"][0]["message"]["content"]
 
 
@@ -449,8 +509,7 @@ def _call_ollama(prompt: str, base_url: str, model: str, timeout: float, json_mo
     payload: dict[str, Any] = {"model": model, "prompt": prompt, "stream": False}
     if json_mode:
         payload["format"] = "json"
-    resp = httpx.post(url, json=payload, timeout=timeout)
-    resp.raise_for_status()
+    resp = _post_with_retry(url, json_payload=payload, timeout=timeout)
     return resp.json()["response"]
 
 

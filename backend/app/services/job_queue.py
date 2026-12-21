@@ -19,9 +19,28 @@ from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
-_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="termlens-worker")
+_executor: ThreadPoolExecutor | None = ThreadPoolExecutor(max_workers=4, thread_name_prefix="termlens-worker")
+_executor_lock = threading.Lock()
 _jobs_lock = threading.Lock()
 _local_jobs: dict[str, dict[str, Any]] = {}
+_MAX_LOCAL_JOBS = 500
+
+
+def _get_executor() -> ThreadPoolExecutor:
+    global _executor
+    with _executor_lock:
+        if _executor is None:
+            _executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="termlens-worker")
+        return _executor
+
+
+def shutdown_executor(wait: bool = True) -> None:
+    """Gracefully drain background worker threads on application shutdown."""
+    global _executor
+    with _executor_lock:
+        if _executor is not None:
+            _executor.shutdown(wait=wait, cancel_futures=False)
+            _executor = None
 
 
 def _utcnow() -> str:
@@ -51,6 +70,12 @@ def _save_job(job: dict[str, Any]) -> None:
             logger.warning("Failed to write job to Redis: %s", exc)
     with _jobs_lock:
         _local_jobs[job["job_id"]] = dict(job)
+        if len(_local_jobs) > _MAX_LOCAL_JOBS:
+            terminal_ids = [
+                jid for jid, j in _local_jobs.items() if j.get("status") in ("completed", "failed")
+            ]
+            for jid in terminal_ids[: len(_local_jobs) - _MAX_LOCAL_JOBS]:
+                _local_jobs.pop(jid, None)
 
 
 def get_job(job_id: str, user_id: str | None = None) -> dict[str, Any] | None:
@@ -146,7 +171,7 @@ def enqueue_job(
                 error=str(exc),
             )
 
-    _executor.submit(_runner)
+    _get_executor().submit(_runner)
     return job
 
 

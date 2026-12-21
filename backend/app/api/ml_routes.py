@@ -46,11 +46,20 @@ def drift_report(
     return compute_drift_report(agreements)
 
 
+def _require_non_demo_user(user: User) -> None:
+    if user.email == "demo@termlens.dev":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo accounts cannot modify global ML model artifacts.",
+        )
+
+
 @router.post("/retrain")
 def retrain(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _require_non_demo_user(user)
     card = retrain_models()
     db.add(
         AuditLog(
@@ -83,6 +92,7 @@ def sync_market_rates_and_retrain(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _require_non_demo_user(user)
     feed = fetch_live_market_rates()
     card = retrain_models() if auto_retrain else get_model_card()
     db.add(
