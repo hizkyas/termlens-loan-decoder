@@ -120,6 +120,15 @@ npm run build
 
 TermLens provides educational financial analysis and document inspection—not legal or certified financial advice. Always verify contract terms with a qualified professional before signing.
 
+## Production Configuration & Operational Notes
+
+- **Startup Secret Validation:** When `ENVIRONMENT=production`, the API refuses to start if `JWT_SECRET_KEY` is still a placeholder or shorter than 32 characters.
+- **Demo Account Gating:** `POST /api/v1/auth/demo` is disabled by default when `ENVIRONMENT=production` (override with `ENABLE_DEMO_LOGIN=true`). Demo accounts cannot trigger global ML retraining (`POST /api/v1/ml/retrain` or `/sync-market-rates`).
+- **Rate Limiting & Proxy Headers:** The sliding-window rate limiter ignores `X-Forwarded-For` unless `TRUST_PROXY_HEADERS=true`. Note: the built-in limiter and async `ThreadPoolExecutor` job queue are per-process; multi-replica deployments should front with an external rate limiter (e.g. Redis/API gateway).
+- **Upload Idempotency & Storage Cleanup:** Uploads validate `.pdf` magic bytes (`%PDF`) and deduplicate by `(user_id, file_sha256)` unless `allow_duplicate=true` is passed. Deleting an agreement (`DELETE /api/v1/agreements/{id}`) also removes its stored blob from local disk or S3/MinIO.
+- **AI Provider Resilience:** External LLM calls (`gemini`, `openai`, `ollama`) use bounded timeouts and 1 transient retry before falling back to the deterministic rules extractor, and sanitize out-of-range numeric/enum outputs.
+- **Synthetic Data Notice:** The ML Lab regression/anomaly/clustering models and the 3 sample PDFs are synthetic benchmarks for demonstration and testing, not calibrated against live lender portfolios.
+
 ## Scale & Production Architecture
 
 - **Dedicated Worker + Dead-Letter Queue (`backend/app/worker.py`):** Redis-backed background worker with exponential-backoff retries and `/api/v1/jobs/dlq` inspection.

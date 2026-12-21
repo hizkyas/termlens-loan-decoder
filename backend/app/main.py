@@ -14,6 +14,7 @@ from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.metrics import metrics_registry
 from app.db.session import Base, engine
+from app.services.job_queue import shutdown_executor
 
 logger = logging.getLogger("termlens")
 
@@ -21,11 +22,13 @@ logger = logging.getLogger("termlens")
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     settings = get_settings()
+    settings.validate_runtime_settings()
     configure_logging(settings.debug)
     # Create tables cleanly for SQLite/dev; Alembic migrations manage prod Postgres
     Base.metadata.create_all(bind=engine)
     logger.info("TermLens API started (env=%s, ai_provider=%s)", settings.environment, settings.ai_provider)
     yield
+    shutdown_executor(wait=True)
 
 
 def create_app() -> FastAPI:

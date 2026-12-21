@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models import Agreement, AgreementTerms, AuditLog, DocumentChunk, RiskFlag, User
@@ -13,7 +15,7 @@ from app.services.ai_provider import extract_agreement_terms
 from app.services.finance_engine import compute_loan_metrics, compute_risk_score
 from app.services.pdf_parser import parse_document
 from app.services.risk_analyzer import build_plain_english_summary, evaluate_risk_flags
-from app.services.storage import store_agreement_bytes
+from app.services.storage import delete_stored_agreement, store_agreement_bytes
 from app.services.webhooks import dispatch_webhook_event
 
 
@@ -30,7 +32,18 @@ def ingest_and_analyze_agreement(
     title_override: str | None = None,
     lender_override: str | None = None,
     is_sample: bool = False,
+    allow_duplicate: bool = False,
 ) -> Agreement:
+    content_sha256 = hashlib.sha256(content).hexdigest()
+    if not allow_duplicate:
+        existing = db.scalar(
+            select(Agreement)
+            .where(Agreement.user_id == user.id, Agreement.file_sha256 == content_sha256)
+            .order_by(Agreement.created_at.desc())
+        )
+        if existing is not None:
+            return existing
+
     doc = parse_document(content, filename)
     extraction = extract_agreement_terms(doc, filename=filename)
     data = extraction.data
@@ -168,7 +181,12 @@ def ingest_and_analyze_agreement(
         )
     )
 
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        delete_stored_agreement(str(stored_path))
+        raise
     db.refresh(agreement)
 
     # Fire signed outbound webhooks if configured

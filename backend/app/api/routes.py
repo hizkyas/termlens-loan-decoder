@@ -46,6 +46,7 @@ from app.services.finance_engine import (
 from app.services.pipeline import ingest_and_analyze_agreement, recompute_agreement_from_terms
 from app.services.rag_qa import answer_agreement_question
 from app.services.sample_agreements import SAMPLES, build_sample_pdf
+from app.services.storage import delete_stored_agreement
 
 router = APIRouter(prefix="/api/v1")
 
@@ -55,11 +56,23 @@ router = APIRouter(prefix="/api/v1")
 def health(db: Session = Depends(get_db)):
     settings = get_settings()
     db.execute(text("SELECT 1"))
+    redis_status = "disabled"
+    if settings.redis_url:
+        try:
+            import redis  # type: ignore
+
+            client = redis.Redis.from_url(settings.redis_url, socket_connect_timeout=1.5, socket_timeout=1.5)
+            client.ping()
+            redis_status = "ok"
+        except Exception:
+            redis_status = "unavailable"
     return {
         "status": "ok",
         "service": settings.app_name,
         "version": settings.app_version,
         "ai_provider": settings.ai_provider,
+        "database": "ok",
+        "redis": redis_status,
     }
 
 
@@ -105,6 +118,11 @@ def me(user: User = Depends(get_current_user)):
 def demo_login(request: Request, db: Session = Depends(get_db)):
     """1-click demo login that provisions & seeds a sandbox account with all 3 sample PDFs."""
     settings = get_settings()
+    if not settings.demo_login_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo login is disabled in this environment.",
+        )
     rate_limiter.check(client_key(request, "auth"), settings.rate_limit_auth_per_min)
 
     demo_email = "demo@termlens.dev"
@@ -212,11 +230,33 @@ def list_agreements(
     return out
 
 
+def _validate_upload(filename: str, content: bytes, max_upload_bytes: int) -> None:
+    lower = filename.lower()
+    if not lower.endswith((".pdf", ".txt", ".md")):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only PDF, TXT, or Markdown loan agreements are supported.",
+        )
+    if not content:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
+    if len(content) > max_upload_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"File exceeds {max_upload_bytes // (1024 * 1024)} MB limit.",
+        )
+    if lower.endswith(".pdf") and b"%PDF" not in content[:1024]:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Invalid PDF file: missing %PDF header.",
+        )
+
+
 @router.post("/agreements/upload", response_model=AgreementDetailOut, status_code=status.HTTP_201_CREATED, tags=["agreements"])
 async def upload_agreement(
     request: Request,
     file: UploadFile = File(...),
     title: str | None = Form(default=None),
+    allow_duplicate: bool = Form(default=False),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -224,20 +264,8 @@ async def upload_agreement(
     rate_limiter.check(client_key(request, "upload"), settings.rate_limit_upload_per_min)
 
     filename = file.filename or "agreement.pdf"
-    if not filename.lower().endswith((".pdf", ".txt", ".md")):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Only PDF, TXT, or Markdown loan agreements are supported.",
-        )
-
     content = await file.read()
-    if not content:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
-    if len(content) > settings.max_upload_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"File exceeds {settings.max_upload_bytes // (1024 * 1024)} MB limit.",
-        )
+    _validate_upload(filename, content, settings.max_upload_bytes)
 
     try:
         agreement = ingest_and_analyze_agreement(
@@ -246,6 +274,7 @@ async def upload_agreement(
             content=content,
             filename=filename,
             title_override=title,
+            allow_duplicate=allow_duplicate,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
@@ -258,26 +287,15 @@ async def upload_agreement_async(
     request: Request,
     file: UploadFile = File(...),
     title: str | None = Form(default=None),
+    allow_duplicate: bool = Form(default=False),
     user: User = Depends(get_current_user),
 ):
     settings = get_settings()
     rate_limiter.check(client_key(request, "upload"), settings.rate_limit_upload_per_min)
 
     filename = file.filename or "agreement.pdf"
-    if not filename.lower().endswith((".pdf", ".txt", ".md")):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Only PDF, TXT, or Markdown loan agreements are supported.",
-        )
-
     content = await file.read()
-    if not content:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
-    if len(content) > settings.max_upload_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"File exceeds {settings.max_upload_bytes // (1024 * 1024)} MB limit.",
-        )
+    _validate_upload(filename, content, settings.max_upload_bytes)
 
     user_id = user.id
 
@@ -294,6 +312,7 @@ async def upload_agreement_async(
                 content=content,
                 filename=filename,
                 title_override=title,
+                allow_duplicate=allow_duplicate,
             )
             progress_cb("ml_scoring", 85)
             return ag.id
@@ -344,8 +363,10 @@ def delete_agreement(
     db: Session = Depends(get_db),
 ):
     agreement = get_owned_agreement(agreement_id, user, db)
+    storage_path = agreement.storage_path
     db.delete(agreement)
     db.commit()
+    delete_stored_agreement(storage_path)
     return None
 
 
